@@ -3,7 +3,7 @@ param(
     [string]$DotnetPath,
     [string]$RuntimeLicenseDirectory,
     [string]$RuntimeZipPath,
-    [ValidatePattern('^v\d+\.\d+\.\d+[a-z]?$')][string]$Version = 'v0.2.7'
+    [ValidatePattern('^v\d+\.\d+\.\d+[a-z]?$')][string]$Version = 'v0.2.8'
 )
 
 Set-StrictMode -Version Latest
@@ -58,9 +58,10 @@ if ($RuntimeZipPath) {
 }
 & $DotnetPath publish $project --configuration Release --runtime win-x64 `
     --self-contained true --nologo -o $publish `
+    --artifacts-path (Join-Path $build 'artifacts') `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false `
-    "-p:Version=$($Version.TrimStart('v') -replace '[ab]$','')" `
+    "-p:Version=$($Version.TrimStart('v') -replace '[a-z]$','')" `
     "-p:InformationalVersion=$($Version.TrimStart('v'))" `
     -p:IncludeSourceRevisionInInformationalVersion=false @resourceArguments
 if ($LASTEXITCODE -ne 0) {

@@ -92,9 +92,17 @@
                             <TextBlock x:Name="LibrarySummaryText" Text="尚未选择 EFMI" Foreground="#58616B" TextWrapping="Wrap"/>
                             <TextBlock x:Name="RuntimeKeysText" Foreground="#176B58" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Style="{StaticResource IconButton}" Click="RefreshLibrary_Click" ToolTip="刷新 Mod 库">
-                            <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}"/>
-                        </Button>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="CameraShortcut" Click="CameraShortcut_Click" ToolTip="管理 XXMI 镜头锁定设置" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" Margin="0,0,7,0"/>
+                                    <TextBlock Text="镜头锁定"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource IconButton}" Click="RefreshLibrary_Click" ToolTip="刷新 Mod 库">
+                                <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}"/>
+                            </Button>
+                        </StackPanel>
                     </Grid>
                     <Grid Grid.Row="1" Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
@@ -415,6 +423,17 @@
                                 </StackPanel>
                             </Button>
                             <Button x:Name="InstallRestoreButton" Content="恢复安装前版本" Click="InstallRestore_Click" IsEnabled="False"/>
+                        </WrapPanel>
+                        <DockPanel Margin="0,18,0,8">
+                            <TextBlock Text="Alt 镜头锁定" Style="{StaticResource Heading}" Margin="0,0,14,0"/>
+                            <TextBlock x:Name="CameraStatus" VerticalAlignment="Center" Foreground="#58616B"
+                                       Text="未选择 EFMI" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </DockPanel>
+                        <WrapPanel>
+                            <Button x:Name="EnableCameraButton" Content="启用镜头锁定" Style="{StaticResource PrimaryButton}"
+                                    Click="Startup_Click" IsEnabled="False"/>
+                            <Button x:Name="RemoveCameraButton" Content="移除镜头锁定" Click="Startup_Click" IsEnabled="False"/>
+                            <Button Content="选择 XXMI 配置" Click="ChooseXxmiConfig_Click"/>
                         </WrapPanel>
                     </StackPanel>
                     <TextBox x:Name="InstallResultText" Grid.Row="3" Margin="0,18,0,0"

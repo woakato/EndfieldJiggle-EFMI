@@ -6,9 +6,9 @@
 渲染库、触摸插件和配置器；整包解压后选择游戏路径启动。
 以下拖放安装步骤适用于已经安装 XXMI / EFMI 的用户。
 
-已有 XXMI 的 Windows 使用者推荐下载 `EndfieldJiggleEFMI-v0.2.4-drop-in-win64.zip`
+已有 XXMI 的 Windows 使用者推荐下载 `EndfieldJiggleEFMI-v0.2.8-drop-in-win64.zip`
 （拖放即用，含可选配置器），也可下载
-`EndfieldJiggleEFMI-v0.2.4-win64.zip`（仅 Mod，不含 EXE）。
+`EndfieldJiggleEFMI-v0.2.8-win64.zip`（仅 Mod，不含配置器）。
 GitHub 自动生成的 `Source code` 归档以及单独标记的 `v0.1.0-source`
 都只是源码，不是安装包。
 
@@ -30,16 +30,17 @@ GitHub 自动生成的 `Source code` 归档以及单独标记的 `v0.1.0-source`
 
 ### 安装步骤
 
-1. 下载上述 v0.2.4 安装包。
+1. 下载上述 v0.2.8 安装包。
 2. 完全退出游戏和 XXMI 启动器。
 3. 找到自己 EFMI 包中的 `Mods` 文件夹。
 4. 将已有 `Mods/EndfieldJiggleEFMI` 备份到 `Mods` 之外（如果存在）。
 5. 将 ZIP 解压到 `Mods` 下一个独立文件夹，可保留包名或命名为 `EndfieldJiggleEFMI`。
 6. 确认这个目录直接包含 `shaders` 和 `EndfieldJiggle.ini`，没有额外的内部 Mod 文件夹。
-7. 通过 XXMI 启动游戏。v0.2.4 默认开启触摸，不显示启动提示。
+7. 可选：在配置器「安装与恢复」里启用镜头锁定。仅在核对自定义库变更和列表可信后确认 XXMI 安全提示。
+8. 通过 XXMI 启动游戏。触摸默认开启，不显示启动提示。镜头锁定方法见[输入说明](ALT-INPUT-GUARD.md)。
 
 不要覆盖框架 DLL、全局配置、ShaderFixes 或其他 Mod。ZIP 附带的
-`INSTALL-zh-CN.md` 有同一套安装和恢复步骤。
+`README.txt` 有安装和恢复步骤。移除或移动 Mod 前请在配置器移除镜头锁定。
 
 ### 开启与拖动
 

@@ -52,7 +52,11 @@ RejectBridge $runtime ($passes.Replace('if !$outfit_seen &&','if ')) $outfits
 RejectBridge $runtime $passes ($outfits.Replace('hash = 1479b2b594b9c91a','hash = 0000000000000000'))
 RejectBridge $runtime $passes ($outfits.Replace('allow_duplicate_hash = true','filter_index = 999'))
 RejectBridge ($runtime.Replace(' || ($ui_mouse && !$drag) ||',' || $ui_mouse ||')) $passes $outfits
-$checks += 5
+foreach ($call in @('run = CommandListBeginOutfitDraw','post run = CommandListEndOutfitDraw')) {
+    RejectBridge $runtime $passes ($outfits.Replace('[ShaderOverrideEJOutfitProgram5]',
+        '[ShaderOverrideEJOutfitProgram5]' + [Environment]::NewLine + $call))
+}
+$checks += 7
 if ($runtime -match '(?m)^global \$input_profile = 3\r?$') {
     foreach ($required in @(
         'global $enabled = 1', 'key = no_ctrl no_shift alt VK_LBUTTON',

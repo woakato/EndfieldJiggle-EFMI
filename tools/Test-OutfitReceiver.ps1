@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$BuildReportPath,
+    [string]$BuildReportPath,
+    [string]$NativeReportPath,
+    [string]$RuntimeDirectory,
     [Parameter(Mandatory)][string]$LoaderDirectory,
     [Parameter(Mandatory)][string]$LoaderHost,
     [Parameter(Mandatory)][string]$UnknownShaderPath,
@@ -12,12 +14,27 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$report = Get-Content -Raw -LiteralPath $BuildReportPath | ConvertFrom-Json
-$native = Get-Content -Raw -LiteralPath $report.nativeReceiverReportPath | ConvertFrom-Json
-if ((Get-FileHash -LiteralPath $report.nativeReceiverReportPath).Hash -cne $report.nativeReceiverReportSha256) {
+$report = if ($BuildReportPath) { Get-Content -Raw -LiteralPath $BuildReportPath | ConvertFrom-Json } else { $null }
+$nativePath = if ($NativeReportPath) { (Resolve-Path -LiteralPath $NativeReportPath).Path } elseif ($report) { $report.nativeReceiverReportPath }
+if (!$nativePath) { throw 'Specify a native report or a build report that references one.' }
+$native = Get-Content -Raw -LiteralPath $nativePath | ConvertFrom-Json
+if ($report -and !$NativeReportPath -and
+    (Get-FileHash -LiteralPath $nativePath).Hash -cne $report.nativeReceiverReportSha256) {
     throw 'Native receiver evidence changed.'
 }
-$payload = if ($RuntimeReportPath) { Get-Content -Raw -LiteralPath $RuntimeReportPath | ConvertFrom-Json } else { $report }
+$payload = if ($RuntimeDirectory) {
+    $packageDirectory = (Resolve-Path -LiteralPath $RuntimeDirectory).Path
+    [pscustomobject]@{
+        packageDirectory = $packageDirectory
+        files = @(Get-ChildItem -LiteralPath $packageDirectory -Recurse -File | ForEach-Object {
+            [pscustomobject]@{
+                path = [IO.Path]::GetRelativePath($packageDirectory, $_.FullName)
+                sha256 = (Get-FileHash -LiteralPath $_.FullName).Hash
+            }
+        })
+    }
+} elseif ($RuntimeReportPath) { Get-Content -Raw -LiteralPath $RuntimeReportPath | ConvertFrom-Json } else { $report }
+if (!$payload) { throw 'Specify a runtime directory, runtime report or build report.' }
 foreach ($file in $payload.files) {
     if ((Get-FileHash -LiteralPath (Join-Path $payload.packageDirectory $file.path)).Hash -cne $file.sha256) {
         throw "Candidate payload changed: $($file.path)"
@@ -126,8 +143,9 @@ if ($Scenario -ceq 'outfit-disabled') {
 }
 if ($Scenario -ceq 'invalid-range') { $fixture = $fixture.Replace('outfit_count = 3','outfit_count = 2') }
 if ($Scenario -ceq 'invalid-instances') { $fixture = $fixture.Replace('outfit_instances = 1','outfit_instances = 2') }
-$programs = if ($Scenario -ceq 'active') { @($native.passes) + @($native.variants) }
-    else { @($native.passes | Where-Object hash -In @('1479b2b594b9c91a','5869b530fc5ca4cf','1a35d3c7704c57ff')) }
+$programs = @(if ($Scenario -ceq 'active') { @($native.passes) + @($native.variants) }
+    else { $native.passes | Where-Object hash -In @('1479b2b594b9c91a','5869b530fc5ca4cf','1a35d3c7704c57ff') })
+if (!$programs.Count) { throw "No supported shader samples for $Scenario." }
 $programs += [pscustomobject]@{hash='unknown'; originalBinary=(Resolve-Path -LiteralPath $UnknownShaderPath).Path}
 foreach ($pass in $programs | Where-Object { $_.hash -cmatch '^[0-9a-f]{16}$' }) {
     $fixture += @"
@@ -207,7 +225,7 @@ for ($i=0; $i -lt $programs.Count; $i++) {
     passed=$true; scenario=$Scenario; checks=$checks.ToArray(); shaderPrograms=$programs.Count
     runtimeRelativePath=$RuntimeRelativePath
     runtimeReportPath=$RuntimeReportPath
-    buildReportSha256=(Get-FileHash -LiteralPath $BuildReportPath).Hash
+    buildReportSha256=if ($BuildReportPath) { (Get-FileHash -LiteralPath $BuildReportPath).Hash }
     diagnostics=$diagnostics; inGameVerified=$false; liveInstallationModified=$false
 } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $sandbox 'test-report.json') -Encoding utf8
 Write-Output "PASS: $($checks.Count) outfit receiver checks ($Scenario)."

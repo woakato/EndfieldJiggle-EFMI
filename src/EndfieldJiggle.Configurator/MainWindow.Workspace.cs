@@ -329,6 +329,7 @@ public partial class MainWindow
         {
             DiagnosticSnapshot diagnostics = await CaptureCurrentDiagnosticsAsync(token);
             UpdateDiagnosticOverview(diagnostics);
+            await RefreshStartupAsync(token);
             SetStatus("现场诊断已刷新。", true);
         });
     }
@@ -343,13 +344,18 @@ public partial class MainWindow
         return Task.Run(() => DiagnosticSnapshotCollector.Capture(efmi, runtime, outfit, log, token, config), token);
     }
 
-    private void ChooseXxmiConfig_Click(object sender, RoutedEventArgs e)
+    private bool PickLauncherConfig()
     {
         OpenFileDialog dialog = new() { Title = "选择本次启动使用的 XXMI 配置", Filter =
             "XXMI 启动器配置|XXMI Launcher Config.json" };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(this) != true) return false;
         diagnosticXxmiConfig = dialog.FileName;
-        RefreshDiagnostics_Click(sender, e);
+        return true;
+    }
+
+    private void ChooseXxmiConfig_Click(object sender, RoutedEventArgs e)
+    {
+        if (PickLauncherConfig()) RefreshDiagnostics_Click(sender, e);
     }
 
     private void UpdateDiagnosticOverview(DiagnosticSnapshot diagnostics)

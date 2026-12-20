@@ -1,4 +1,6 @@
 #include "InputGuard.h"
+#include "CompanionPaths.h"
+#include "InputTrace.h"
 #include <MinHook.h>
 #include <intrin.h>
 #include <array>
@@ -10,14 +12,17 @@ namespace {
 Control* shared = nullptr;
 SRWLOCK stateLock = SRWLOCK_INIT;
 Policy policy;
+MouseMessages mouseMessages;
+InputTrace trace;
+HMODULE efmiCaller = nullptr;
 bool active = false;
 POINT anchor{};
-POINT clickPosition{};
-bool clickLatched = false;
+POINT unityPoint{};
+thread_local unsigned clickDepth = 0;
 RECT restoreClip{};
 bool clipped = false;
 std::unordered_map<HANDLE, AbsolutePosition> absolutePositions;
-std::array<void*, 9> targets{};
+std::array<void*, 11> targets{};
 size_t targetCount = 0;
 #ifdef EJ_INPUT_GUARD_TESTING
 Sample testSample{};
@@ -27,6 +32,8 @@ POINT physicalCursorForTest{};
 #endif
 
 decltype(&GetCursorPos) realGetCursorPos = nullptr;
+decltype(&GetAsyncKeyState) realGetAsyncKeyState = nullptr;
+decltype(&GetKeyState) realGetKeyState = nullptr;
 decltype(&SetCursorPos) realSetCursorPos = nullptr;
 decltype(&ClipCursor) realClipCursor = nullptr;
 decltype(&GetRawInputData) realGetRawInputData = nullptr;
@@ -41,7 +48,7 @@ struct Exclusive {
     ~Exclusive() { ReleaseSRWLockExclusive(&stateLock); }
 };
 
-bool Held(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+bool Held(int key) { return (realGetAsyncKeyState(key) & 0x8000) != 0; }
 
 BOOL PhysicalCursor(LPPOINT point) {
 #ifdef EJ_INPUT_GUARD_TESTING
@@ -73,41 +80,124 @@ Sample ReadSample() {
 #endif
 }
 
-Decision Evaluate(POINT* cameraPoint = nullptr, bool visibleUi = false) {
-    const DWORD error = GetLastError();
-    Exclusive lock;
+Decision UpdateLocked() {
     const auto sample = ReadSample();
-    auto decision = policy.Update(sample);
+    const auto decision = mouseMessages.WithPendingRelease(policy.Update(sample), sample, GetTickCount64());
+    trace.Observe(sample, decision);
     if (decision.motion && !active) {
-        realGetCursorPos(&anchor);
+        PhysicalCursor(&anchor);
+        unityPoint = anchor;
         clipped = GetClipCursor(&restoreClip) != FALSE;
         realClipCursor(nullptr);
     } else if (!decision.motion && active && sample.foreground && clipped) {
         realClipCursor(&restoreClip);
     }
     active = decision.motion;
-    if (decision.uiCursor && !clickLatched) {
-        clickPosition = anchor;
-        PhysicalCursor(&clickPosition);
+    if (sample.leftButton && mouseMessages.Tracking()) {
+        POINT point{};
+        if (PhysicalCursor(&point)) mouseMessages.ObserveCursor(point);
     }
-    clickLatched = decision.uiCursor;
+    return decision;
+}
+
+Decision Evaluate(POINT* cameraPoint = nullptr, bool unityCaller = false) {
+    const DWORD error = GetLastError();
+    Exclusive lock;
+    const auto decision = UpdateLocked();
     if (cameraPoint && decision.motion)
-        *cameraPoint = visibleUi && clickLatched ? clickPosition : anchor;
+        *cameraPoint = unityCaller ? unityPoint : anchor;
     SetLastError(error);
     return decision;
 }
 
-BOOL WINAPI GuardGetCursorPos(LPPOINT point) {
+void FilterQueuedMessage(MSG& message, bool remove) {
+    MSG click{};
+    {
+        Exclusive lock;
+        const auto decision = UpdateLocked();
+        const UINT id = message.message;
+        if (remove && trace.Active()) {
+            if (id == WM_MOUSEMOVE && (message.wParam & MK_LBUTTON)) {
+                const auto delta = mouseMessages.ClientDelta(message.lParam);
+                if (delta.x) trace.Hit(InputTrace::MoveX);
+                if (delta.y) trace.Hit(InputTrace::MoveY);
+            }
+            if (id == WM_MOUSEWHEEL || id == WM_MOUSEHWHEEL) trace.Hit(InputTrace::Wheel);
+            if (id == WM_POINTERDOWN || id == WM_POINTERUPDATE || id == WM_POINTERUP)
+                trace.Hit(InputTrace::Pointer);
+        }
+        click = mouseMessages.Filter(message, decision, remove);
+        if (remove && message.message == WM_NULL) {
+            if (id == WM_LBUTTONDOWN || id == WM_LBUTTONDBLCLK) trace.Hit(InputTrace::Down);
+            if (id == WM_LBUTTONUP) trace.Hit(InputTrace::DragEnd);
+        }
+        if (click.message) {
+            trace.Hit(InputTrace::Click);
+            if (UiCursorVisible()) unityPoint = click.pt;
+        }
+    }
+    // Run the saved down on the window's own thread, immediately before the
+    // matching up. Window code can poll input again, so never hold stateLock here.
+    if (click.message && click.hwnd) {
+        ++clickDepth;
+        DispatchMessageW(&click);
+        --clickDepth;
+    }
+}
+
+enum class Reader { Other, Efmi, Game, Unity };
+
+Reader Caller(void* address) {
     MEMORY_BASIC_INFORMATION caller{};
-    const bool knownCaller = VirtualQuery(_ReturnAddress(), &caller, sizeof(caller)) != 0;
-    const bool uiCaller = knownCaller && caller.AllocationBase == GetModuleHandleW(L"UnityPlayer.dll");
-    const bool gameCaller = knownCaller && (caller.AllocationBase == GetModuleHandleW(nullptr) ||
-        uiCaller ||
-        caller.AllocationBase == GetModuleHandleW(L"GameAssembly.dll"));
+    if (!VirtualQuery(address, &caller, sizeof(caller))) return Reader::Other;
+    if (caller.AllocationBase == efmiCaller) return Reader::Efmi;
+    if (caller.AllocationBase == GetModuleHandleW(L"UnityPlayer.dll")) return Reader::Unity;
+    if (caller.AllocationBase == GetModuleHandleW(nullptr) ||
+        caller.AllocationBase == GetModuleHandleW(L"GameAssembly.dll")) return Reader::Game;
+    return Reader::Other;
+}
+
+SHORT ButtonState(int key, void* address, decltype(&GetKeyState) original) {
+    if (key != VK_LBUTTON) return original(key);
+    const DWORD error = GetLastError();
+    const auto reader = Caller(address);
+    SetLastError(error);
+    if (reader == Reader::Game || reader == Reader::Unity) {
+        if (clickDepth) return static_cast<SHORT>(0x8000);
+        if (Evaluate().buttons) {
+            trace.Hit(InputTrace::GameButtonBlocked);
+            return 0;
+        }
+    }
+#ifdef EJ_INPUT_GUARD_TESTING
+    const SHORT result = testSample.leftButton ? static_cast<SHORT>(0x8000) : 0;
+#else
+    const SHORT result = original(key);
+#endif
+    if (result < 0) {
+        if (reader == Reader::Efmi) trace.Hit(InputTrace::EfmiHeld);
+        if (reader == Reader::Game || reader == Reader::Unity) trace.Hit(InputTrace::GameButtonPassed);
+    }
+    return result;
+}
+
+SHORT WINAPI GuardGetAsyncKeyState(int key) {
+    return ButtonState(key, _ReturnAddress(), realGetAsyncKeyState);
+}
+
+SHORT WINAPI GuardGetKeyState(int key) {
+    return ButtonState(key, _ReturnAddress(), realGetKeyState);
+}
+
+BOOL WINAPI GuardGetCursorPos(LPPOINT point) {
+    const DWORD error = GetLastError();
+    const auto reader = Caller(_ReturnAddress());
+    SetLastError(error);
     // EFMI and User32 must keep reading the physical cursor for picking.
-    if (!point || !gameCaller) return PhysicalCursor(point);
-    // Keep the click target stable even when a background drag polls Unity coordinates.
-    const auto decision = Evaluate(point, uiCaller && UiCursorVisible());
+    if (reader == Reader::Efmi) trace.Hit(InputTrace::EfmiCursor);
+    if (!point || reader == Reader::Other || reader == Reader::Efmi) return PhysicalCursor(point);
+    const auto decision = Evaluate(point, reader == Reader::Unity);
+    if (decision.motion) trace.Hit(reader == Reader::Unity ? InputTrace::UnityCursor : InputTrace::GameCursor);
     return decision.motion ? TRUE : PhysicalCursor(point);
 }
 
@@ -132,6 +222,13 @@ BOOL WINAPI GuardClipCursor(const RECT* rect) {
 void FilterRaw(RAWINPUT& raw, Decision decision) {
     if (raw.header.dwType != RIM_TYPEMOUSE) return;
     Exclusive lock;
+    if (decision.motion) {
+        const auto& mouse = raw.data.mouse;
+        trace.Hit(InputTrace::Raw);
+        if (mouse.lLastX) trace.Hit(InputTrace::RawX);
+        if (mouse.lLastY) trace.Hit(InputTrace::RawY);
+        if (mouse.usButtonFlags & (RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL)) trace.Hit(InputTrace::RawWheel);
+    }
     FilterMouse(raw.data.mouse, decision, absolutePositions[raw.header.hDevice]);
 }
 
@@ -176,7 +273,7 @@ UINT WINAPI GuardGetRawInputBuffer(PRAWINPUT data, PUINT size, UINT headerSize) 
 BOOL WINAPI GuardPeekMessageW(LPMSG message, HWND window, UINT first, UINT last, UINT flags) {
     const BOOL result = realPeekMessageW(message, window, first, last, flags);
     const DWORD error = GetLastError();
-    if (result && message) FilterMessage(*message, Evaluate());
+    if (result && message) FilterQueuedMessage(*message, (flags & PM_REMOVE) != 0);
     SetLastError(error);
     return result;
 }
@@ -184,7 +281,7 @@ BOOL WINAPI GuardPeekMessageW(LPMSG message, HWND window, UINT first, UINT last,
 BOOL WINAPI GuardPeekMessageA(LPMSG message, HWND window, UINT first, UINT last, UINT flags) {
     const BOOL result = realPeekMessageA(message, window, first, last, flags);
     const DWORD error = GetLastError();
-    if (result && message) FilterMessage(*message, Evaluate());
+    if (result && message) FilterQueuedMessage(*message, (flags & PM_REMOVE) != 0);
     SetLastError(error);
     return result;
 }
@@ -192,7 +289,7 @@ BOOL WINAPI GuardPeekMessageA(LPMSG message, HWND window, UINT first, UINT last,
 BOOL WINAPI GuardGetMessageW(LPMSG message, HWND window, UINT first, UINT last) {
     const BOOL result = realGetMessageW(message, window, first, last);
     const DWORD error = GetLastError();
-    if (result > 0 && message) FilterMessage(*message, Evaluate());
+    if (result > 0 && message) FilterQueuedMessage(*message, true);
     SetLastError(error);
     return result;
 }
@@ -200,7 +297,7 @@ BOOL WINAPI GuardGetMessageW(LPMSG message, HWND window, UINT first, UINT last) 
 BOOL WINAPI GuardGetMessageA(LPMSG message, HWND window, UINT first, UINT last) {
     const BOOL result = realGetMessageA(message, window, first, last);
     const DWORD error = GetLastError();
-    if (result > 0 && message) FilterMessage(*message, Evaluate());
+    if (result > 0 && message) FilterQueuedMessage(*message, true);
     SetLastError(error);
     return result;
 }
@@ -228,6 +325,8 @@ bool Initialize(Control* control) {
     if (!control || control->protocol != Protocol || MH_Initialize() != MH_OK) return false;
     const bool created =
         Hook("GetCursorPos", GuardGetCursorPos, &realGetCursorPos) &&
+        Hook("GetAsyncKeyState", GuardGetAsyncKeyState, &realGetAsyncKeyState) &&
+        Hook("GetKeyState", GuardGetKeyState, &realGetKeyState) &&
         Hook("SetCursorPos", GuardSetCursorPos, &realSetCursorPos) &&
         Hook("ClipCursor", GuardClipCursor, &realClipCursor) &&
         Hook("GetRawInputData", GuardGetRawInputData, &realGetRawInputData) &&
@@ -257,6 +356,9 @@ bool Initialize(Control* control) {
 void Refresh() { Evaluate(); }
 
 #ifdef EJ_INPUT_GUARD_TESTING
+void WriteTestTrace(InputLog& log) { trace.Flush(log); }
+void SetTestEfmi(HMODULE module) { efmiCaller = module; }
+
 void SetTestSample(Sample sample) {
     {
         Exclusive lock;
@@ -282,38 +384,95 @@ void StopForTest() {
 }
 #endif
 
-}
-
 #ifndef EJ_INPUT_GUARD_TESTING
 namespace {
-DWORD WINAPI GuardWorker(void*) {
-    const auto name = ej::input::ControlName(GetCurrentProcessId());
-    const HANDLE mapping = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, name.c_str());
-    if (!mapping) return 1;
-    auto control = static_cast<ej::input::Control*>(
-        MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(ej::input::Control)));
+DWORD RunGuard(HMODULE instance, InputLog& log) {
+    wchar_t path[32768]{};
+    const auto length = GetModuleFileNameW(instance, path, _countof(path));
+    if (!length || length >= _countof(path)) return 1;
+    const auto directory = std::filesystem::path(path).parent_path();
+    log.Open(directory, L"input");
+    const DWORD pid = GetCurrentProcessId();
+    const auto name = ControlName(pid);
+    const auto efmi = FindEfmiDirectory(directory);
+    if (!efmi.empty()) efmiCaller = GetModuleHandleW((efmi / L"d3d11.dll").c_str());
+    HANDLE mapping = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, name.c_str());
+    bool startup = false;
+    if (!mapping) {
+        // XXMI can load the optional library before the matching EFMI runtime.
+        // Never self-enable for an unrelated d3d11.dll or a loose copy of this DLL.
+        if (GetLastError() != ERROR_FILE_NOT_FOUND || efmi.empty() ||
+            !std::filesystem::is_regular_file(directory.parent_path() / L"EndfieldJiggle.ini")) {
+            log.Write("error=no-companion-or-runtime");
+            return 1;
+        }
+        log.Write("startup=waiting-for-efmi");
+        const auto expected = efmi / L"d3d11.dll";
+        const auto deadline = GetTickCount64() + 120000;
+        while (!efmiCaller && GetTickCount64() < deadline) {
+            Sleep(50);
+            efmiCaller = GetModuleHandleW(expected.c_str());
+        }
+        if (!efmiCaller || !GetModuleFileNameW(efmiCaller, path, _countof(path)) ||
+            _wcsicmp(expected.c_str(), path) != 0) {
+            log.Write("error=efmi-not-matched");
+            return 1;
+        }
+        mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
+            0, sizeof(Control), name.c_str());
+        startup = mapping && GetLastError() != ERROR_ALREADY_EXISTS;
+    }
+    if (!mapping) { log.Write("error=control-open win32=%lu", GetLastError()); return 1; }
+    auto control = static_cast<Control*>(
+        MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Control)));
     if (!control) {
+        log.Write("error=control-view win32=%lu", GetLastError());
         CloseHandle(mapping);
         return 1;
     }
-    // Hooks stay resident but become passive when the companion stops heartbeating.
-    // Keeping the module loaded avoids unloading code another game thread is using.
+    if (startup) {
+        control->protocol = Protocol;
+        control->owner = pid;
+        InterlockedExchange64(&control->heartbeat, static_cast<LONG64>(GetTickCount64()));
+        InterlockedExchange(&control->enabled, 1);
+    } else if (control->protocol != Protocol || control->status != 0) {
+        log.Write("error=control-not-available");
+        UnmapViewOfFile(control);
+        CloseHandle(mapping);
+        return 1;
+    }
+    // Hooks stay resident but become passive when their heartbeat stops.
     HMODULE pinned = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-        reinterpret_cast<LPCWSTR>(&GuardWorker), &pinned);
-    if (!ej::input::Initialize(control)) {
+        reinterpret_cast<LPCWSTR>(&RunGuard), &pinned);
+    if (!Initialize(control)) {
+        log.Write("error=hooks-not-ready");
         InterlockedExchange(&control->status, -1);
         UnmapViewOfFile(control);
         CloseHandle(mapping);
         return 1;
     }
+    log.Write("hooks=ready source=%s efmiIdentified=%d", startup ? "xxmi" : "companion", efmiCaller != nullptr);
     for (;;) {
-        ej::input::Refresh();
+        if (startup && InterlockedCompareExchange(&control->owner, 0, 0) == static_cast<LONG>(pid))
+            InterlockedExchange64(&control->heartbeat, static_cast<LONG64>(GetTickCount64()));
+        Refresh();
+        trace.Flush(log);
         Sleep(8);
     }
 }
+
+DWORD WINAPI GuardWorker(void* instance) {
+    InputLog log;
+    try { return RunGuard(static_cast<HMODULE>(instance), log); }
+    catch (...) { log.Write("error=guard-startup"); return 1; }
+}
+}
+#endif
+
 }
 
+#ifndef EJ_INPUT_GUARD_TESTING
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(instance);
@@ -321,7 +480,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
         GetModuleFileNameW(nullptr, path, MAX_PATH);
         const wchar_t* name = wcsrchr(path, L'\\');
         if (name && _wcsicmp(name + 1, L"Endfield.exe") == 0) {
-            if (HANDLE worker = CreateThread(nullptr, 0, GuardWorker, nullptr, 0, nullptr)) {
+            if (HANDLE worker = CreateThread(nullptr, 0, ej::input::GuardWorker, instance, 0, nullptr)) {
                 CloseHandle(worker);
             }
         }

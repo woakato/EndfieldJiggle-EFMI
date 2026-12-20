@@ -1,5 +1,14 @@
 # Package Identity and Maintenance Status
 
+## v0.2.8 Alt Camera Lock
+
+The 2026-12-20 release uses the mainline rendering payload from the published
+v0.2.7b Mod and a newly built InputGuard. The drop-in and standalone include
+the same configurator with an optional, backed-up EFMI startup setting. The
+standalone retains the official XXMI Launcher 2.5.0 and v0.2.7c dependencies.
+The separate experimental branch is not part of this release. See the
+[release notes](RELEASE-v0.2.8-zh-CN.md) and `SHA256SUMS-v0.2.8.txt`.
+
 ## v0.2.7c Official XXMI Launcher Prerelease
 
 The 2026-11-22 package refresh uses the user-tested v0.2.7b runtime and

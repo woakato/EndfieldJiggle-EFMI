@@ -1,8 +1,8 @@
-# v0.2.7 安装与升级
+# v0.2.8 安装与升级
 
-v0.2.7 增加长按 Alt 隔离鼠标镜头输入。松开 Alt 恢复，按 Esc 可临时解除。
+v0.2.8 增加镜头锁定配置入口。按住 Alt 时隔离拖动造成的转动与缩放，按 Esc 可临时解除。
 模块不冻结相机矩阵或游戏时间，剧情自动运镜不被主动锁定。
-使用者已确认本次反馈的问题解决，本版为正式版；详见 [输入模块说明](ALT-INPUT-GUARD.md)。
+详见 [输入模块说明](ALT-INPUT-GUARD.md)。
 
 打包修订 3 将包内说明收为一份 `README.txt`，许可与来源集中在 `Licenses`；
 完整说明和测试记录保留在源码包及仓库。运行文件、输入模块及操作方式保持一致。
@@ -21,7 +21,7 @@ v0.2.7 修订 2 增加“安装与恢复 → 修复目录”，可备份残留�
 ## 选择安装包
 
 - 已有 XXMI / EFMI：使用 `drop-in-win64.zip`，按下面步骤放入已有 `Mods`。
-- 未安装 XXMI Launcher：v0.2.7c `standalone-win64.zip` 内置官方 Launcher、EFMI 和运行库。
+- 未安装 XXMI Launcher：v0.2.8 `standalone-win64.zip` 内置官方 Launcher、EFMI 和运行库。
   整包解压后双击 `Start.cmd`，在 XXMI Launcher 中选择《明日方舟：终末地》(EFMI)。
   详见 [独立版安装说明](STANDALONE.md)；不要把独立包覆盖到已有 EFMI 目录。
 - 已有 EFMI 且不需要配置器：使用纯 Mod 的 `win64.zip`，也附带可选输入模块。
@@ -29,23 +29,24 @@ v0.2.7 修订 2 增加“安装与恢复 → 修复目录”，可备份残留�
 ## 安装
 
 1. 完全退出游戏与 XXMI。
-2. 选择 `EndfieldJiggleEFMI-v0.2.7c-drop-in-win64.zip`，包含同版配置器与输入模块。
+2. 选择 `EndfieldJiggleEFMI-v0.2.8-drop-in-win64.zip`，包含同版配置器与输入模块。
    纯 Mod 包不包含适配程序；已有运行时可仅使用新版配置器。
 3. 已有旧版时先备份到 `Mods` 之外。将 ZIP 解压到 `Mods` 下一个独立目录；
    使用压缩软件的“解压到同名文件夹”即可，也可将文件夹命名为 `EndfieldJiggleEFMI`。
    不要混合版本或覆盖 EFMI 根目录。
-4. 从 XXMI 启动游戏，触摸默认开启；确认原版角色或换装显示正常后进行短距离拖动。
-5. 需要 Alt 镜头隔离时，运行 Mod 内 `InputGuard/EndfieldJiggleInputGuard.exe`，
-   每次游戏会话运行一次并保持运行。它会沿安装位置向上查找 EFMI。
+4. 需要镜头锁定时，打开 `Configurator/EndfieldJiggleConfigurator.exe`，选择「安装与恢复 → 启用镜头锁定」。
+   首次使用 XXMI 请先保存 EFMI 设置并退出。移动、删除或恢复前先点「移除镜头锁定」。
+5. 启动 XXMI，如提示确认，仅在核对为预期的 EFMI 自定义库变更且全部路径可信时选择「保持」。
+   以后正常启动即可。纯 Mod 可按包内 README 手动配置，或每次进游戏后运行辅助程序。
 
-当前独立包及其启动步骤见 [v0.2.7c 预发布说明](RELEASE-v0.2.7c-zh-CN.md)。
+当前独立包及其启动步骤见 [v0.2.8 发布说明](RELEASE-v0.2.8-zh-CN.md)。
 
 解压后的结构可以是：
 
 ```text
 Mods/
   任意分类目录/
-    EndfieldJiggleEFMI-v0.2.7-drop-in-win64/
+    EndfieldJiggleEFMI-v0.2.8-drop-in-win64/
       shaders/
       EndfieldJiggle.ini
       Passes.ini

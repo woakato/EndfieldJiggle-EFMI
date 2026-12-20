@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using EndfieldJiggle.Configurator.Core;
 
 if (args.Length < 1) throw new ArgumentException("Pass the v0.2.1 Mod ZIP.");
@@ -79,6 +80,69 @@ if (guardCount != 0)
     }
     Reject(() => InstallablePackage.FromRuntimeArchive(incompleteBytes.ToArray()),
         "Incomplete input module is rejected before installation");
+
+    string testEfmi = Efmi("XXMI 中文路径");
+    string config = Path.Combine(Path.GetDirectoryName(testEfmi)!, XxmiDiagnostics.ConfigName);
+    string mod = Path.Combine(testEfmi, "Mods", "互动", "Touch");
+    ZipFile.ExtractToDirectory(args[0], mod);
+    string dll = Path.Combine(mod, "InputGuard", "EndfieldJiggleInputGuard.dll");
+    string previous = Path.Combine(testEfmi, "Mods", "old", "InputGuard", Path.GetFileName(dll));
+    string other = Path.Combine(testEfmi, "Other.dll");
+    void WriteConfig(bool enabled, string libraries, string folder = "EFMI/") =>
+        File.WriteAllText(config, JsonSerializer.Serialize(new
+        {
+            Importers = new { EFMI = new { Importer = new { importer_folder = folder,
+                extra_libraries_enabled = enabled, extra_libraries = libraries,
+                extra_libraries_signature = "preserve", run_post_load_enabled = false },
+                Migoto = new { unsafe_mode = false } }, Other = new { keep = 9 } },
+            Launcher = new { active_importer = "Other", unrelated = "参数" },
+        }));
+    XxmiStartupPreview Setup(bool enable = true) => package.PreviewStartup(testEfmi, config, enable);
+    WriteConfig(false, "");
+    string originalConfig = Digest(config);
+    XxmiStartupPreview first = Setup();
+    Check(first.Changed && !first.WasEnabled && first.After == dll && Digest(config) == originalConfig,
+        "Read-only preview finds nested module with relative importer path");
+    string saved = package.ApplyStartup(first);
+    Check(Digest(saved) == originalConfig && !Setup().Changed && Setup().WasEnabled,
+        "One-time setup keeps an exact backup and repeated setup is a no-op");
+    JsonNode changedConfig = JsonNode.Parse(File.ReadAllText(config))!;
+    var importer = changedConfig["Importers"]!["EFMI"]!["Importer"]!;
+    importer["extra_libraries"] = "";
+    importer["extra_libraries_enabled"] = false;
+    Check(JsonNode.DeepEquals(changedConfig, JsonNode.Parse(File.ReadAllText(saved))),
+        "No signature, unsafe mode, other launcher setting or unrelated importer changed");
+    Reject(() => package.ApplyStartup(Setup()), "No-op does not create another transaction");
+    package.ApplyStartup(Setup(false));
+    Check(!Setup().WasEnabled && !Setup().HasEntry, "Removing only entry turns off custom libraries");
+    WriteConfig(true, dll.Replace('\\', '/') + "\r\n" + other);
+    Check(!Setup().Changed, "Equivalent path and CRLF keep the already signed library list intact");
+    WriteConfig(true, other + "\n" + previous + "\n" + dll, testEfmi);
+    package.ApplyStartup(Setup());
+    Check(Setup().Before == other + "\n" + dll, "Update old path once without dropping other libraries");
+    package.ApplyStartup(Setup(false));
+    Check(Setup().Before == other && Setup().WasEnabled, "Remove leaves remaining enabled library intact");
+    WriteConfig(false, other);
+    Reject(() => Setup(), "Do not activate unrelated disabled libraries");
+    WriteConfig(true, Path.Combine(root, "unowned", Path.GetFileName(dll)));
+    Reject(() => Setup(), "Unknown same-name module cannot be silently replaced");
+    WriteConfig(false, "", efmi);
+    Reject(() => Setup(), "Mismatched EFMI profile is rejected");
+    File.WriteAllText(config, "{\"Importers\":");
+    Reject(() => Setup(), "Malformed config cannot be overwritten");
+    WriteConfig(false, previous);
+    var stale = Setup();
+    WriteConfig(true, other);
+    string concurrent = Digest(config);
+    Reject(() => package.ApplyStartup(stale), "Changed config invalidates preview");
+    Check(Digest(config) == concurrent, "Concurrent changes preserved");
+    var intact = Setup();
+    File.AppendAllText(dll, "tampered");
+    Reject(() => package.ApplyStartup(intact), "Module replacement invalidates consent");
+    WriteConfig(true, dll);
+    File.Delete(dll);
+    package.ApplyStartup(Setup(false));
+    Check(!Setup(false).HasEntry, "Stale path can be removed after library deletion");
 }
 if (compact)
 {
@@ -203,6 +267,61 @@ Reject(() => package.Preview(root), "Non-EFMI destination is rejected");
 
 if (args.Length > 1 && hasPreparation)
 {
+    string priorModEfmi = Efmi("unreceipted-prior-mod");
+    string priorModRuntime = Path.Combine(priorModEfmi, "Mods", "EndfieldJiggleEFMI");
+    Directory.CreateDirectory(priorModRuntime);
+    ZipFile.ExtractToDirectory(args[1], priorModRuntime);
+    if (File.Exists(Path.Combine(priorModRuntime, "EndfieldJiggle.ini")))
+    {
+        Check(!InstallablePackage.HasRestorableInstallation(priorModRuntime),
+            "Extracted flat Mod has no installation receipt");
+        InstallationPreview priorModPreview = package.Preview(priorModEfmi);
+        Check(priorModPreview.IsUpgrade, "Unreceipted prior Mod runtime is recognized as an upgrade");
+        InstallationResult priorModUpgrade = package.Install(priorModPreview, requireStopped: false);
+        using ZipArchive targetArchive = ZipFile.OpenRead(args[0]);
+        using Stream outfits = targetArchive.GetEntry("Outfits.ini")!.Open();
+        Check(InstallablePackage.HasRestorableInstallation(priorModUpgrade.RuntimeDirectory) &&
+            Digest(Path.Combine(priorModUpgrade.RuntimeDirectory, "Outfits.ini")) ==
+                Convert.ToHexString(SHA256.HashData(outfits)), "Upgrade installs the packaged outfit bridge");
+    }
+
+    if (args.Length > 2)
+    {
+        string standaloneEfmi = Efmi("unreceipted-v027c-standalone");
+        string standaloneRuntime = Path.Combine(standaloneEfmi, "Mods", "EndfieldJiggleEFMI");
+        using ZipArchive standalone = ZipFile.OpenRead(args[2]);
+        ZipArchiveEntry[] entryPoints = standalone.Entries.Where(entry =>
+            entry.FullName.EndsWith("/EndfieldJiggle.ini", StringComparison.Ordinal)).ToArray();
+        if (entryPoints.Length != 1) throw new Exception("Standalone fixture has no unique runtime root.");
+        string prefix = entryPoints[0].FullName[..^"EndfieldJiggle.ini".Length];
+        foreach (ZipArchiveEntry entry in standalone.Entries.Where(entry =>
+                     entry.FullName.StartsWith(prefix, StringComparison.Ordinal) && !entry.FullName.EndsWith('/')))
+        {
+            string relative = entry.FullName[prefix.Length..];
+            if (Path.IsPathRooted(relative) || relative.Split(['/', '\\']).Any(part =>
+                    part is "" or "." or ".." || part.Contains(':')))
+                throw new Exception("Invalid standalone runtime path: " + relative);
+            string destination = Path.Combine(standaloneRuntime, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            using Stream input = entry.Open();
+            using FileStream output = File.Create(destination);
+            input.CopyTo(output);
+        }
+        Check(!InstallablePackage.HasRestorableInstallation(standaloneRuntime) &&
+              Digest(Path.Combine(standaloneRuntime, "README.txt")) ==
+                  "C9DE518B98D669C44FDAF2E1F6C0A2486A0370E4970617BEDDF938E5C88D6D73" &&
+              Digest(Path.Combine(standaloneRuntime, "Licenses", "THIRD-PARTY-NOTICES.txt")) ==
+                  "611279C5828D756ED9FE0B3EB12A1C8E1B6BDB45BB344B2ED8C4DC321BA83D4C",
+            "Published v0.2.7c standalone fixture retains its reviewed documentation");
+        InstallationPreview standalonePreview = package.Preview(standaloneEfmi);
+        Check(standalonePreview.IsUpgrade, "Unreceipted standalone runtime is recognized as an upgrade");
+        InstallationResult standaloneUpgrade = package.Install(standalonePreview, requireStopped: false);
+        Check(InstallablePackage.HasRestorableInstallation(standaloneUpgrade.RuntimeDirectory) &&
+              Digest(Path.Combine(standaloneUpgrade.RuntimeDirectory, "README.txt")) !=
+                  "C9DE518B98D669C44FDAF2E1F6C0A2486A0370E4970617BEDDF938E5C88D6D73",
+            "Standalone upgrade replaces known docs and writes a receipt");
+    }
+
     string legacyEfmi = Efmi("legacy-upgrade");
     InstallablePackage legacy = InstallablePackage.FromRuntimeArchive(File.ReadAllBytes(args[1]));
     InstallationResult legacyInstall = legacy.Install(legacy.Preview(legacyEfmi), requireStopped: false);

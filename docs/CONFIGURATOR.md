@@ -2,13 +2,22 @@
 
 ## 关系
 
-`EndfieldJiggleEFMI-v0.2.6-win64.zip` 是游戏运行时 Mod。安装后即由
+`EndfieldJiggleEFMI-v0.2.8-win64.zip` 是游戏运行时 Mod。安装后即由
 EFMI / XXMI 在游戏启动时读取；不需要启动或后台运行配置器。
 
 拖放包中的 `Configurator/EndfieldJiggleConfigurator.exe` 是可选的 Windows x64
 设置界面。它内置运行时，也可安装、升级、恢复自有 Mod，以及分析和适配换装。
 运行参数应用后可关闭或移除配置器，下次启动游戏仍会读取 Mod 文件夹中的已保存值。
-纯 Mod 包不含 EXE。
+纯 Mod 包不含配置器，仍含可选的输入辅助程序。
+
+## 镜头锁定
+
+退出游戏和 XXMI，进入「安装与恢复 → 启用镜头锁定」。先核对 EFMI 和输入 DLL 路径。
+如未匹配，请点「选择 XXMI 配置」，选择本次启动器的 `XXMI Launcher Config.json`。
+仅此操作及对应的移除操作会改动启动器配置，限于 EFMI 的自定义库列表和开关，不写签名。
+若列表里有其他已停用的库，请先在启动器里自行核对处理，配置器不会一并启用。
+「已配置」不是游戏就绪证明；启动时核对 XXMI 提示，进游戏后可在诊断页刷新会话状态。
+删除、停用、移动或恢复 Mod 前先移除镜头锁定。详见[输入模块说明](ALT-INPUT-GUARD.md)。
 
 程序不会安装注入器，不修改游戏本体、`d3dx.ini`、`d3d11.dll` 或全局 `ShaderFixes`。
 安装只复制内置自有运行时；换装适配须确认后在原目录修改 INI，不改模型或纹理。

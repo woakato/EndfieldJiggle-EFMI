@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory)][string]$DropInZip,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedDropInSha256,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [ValidatePattern('^v\d+\.\d+\.\d+[a-z]?$')][string]$Version = 'v0.2.7c'
+    [ValidatePattern('^v\d+\.\d+\.\d+[a-z]?$')][string]$Version = 'v0.2.8'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -26,6 +26,7 @@ foreach ($pair in $inputs) {
     if ($hash -cne $pair[1]) { throw "Unexpected input: $($pair[0])" }
     $sums[[IO.Path]::GetFileName($pair[0])] = $hash.ToLowerInvariant()
 }
+& (Join-Path $PSScriptRoot 'Test-ReleaseRegression.ps1') -ModZipPath $DropInZip
 $work = Assert-UniversalPath (Join-Path $root 'reports') ([IO.Path]::GetFullPath($OutputDirectory))
 if (Test-Path -LiteralPath $work) { throw 'Preserve existing builds.' }
 $product = Join-Path $work 'XXMI-EndfieldJiggle'

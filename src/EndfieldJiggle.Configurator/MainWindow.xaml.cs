@@ -182,6 +182,7 @@ public partial class MainWindow : Window
     private async Task SelectEfmiAsync(RuntimeLocation location, CancellationToken token = default)
     {
         string efmi = location.EfmiDirectory;
+        if (!efmi.Equals(EfmiPathBox.Text, StringComparison.OrdinalIgnoreCase)) diagnosticXxmiConfig = null;
         EfmiPathBox.Text = efmi;
         installation = null;
         InstallButton.IsEnabled = false;
@@ -222,6 +223,7 @@ public partial class MainWindow : Window
             MainTabs.SelectedItem = InstallationTab;
         }
         await RefreshLibraryAsync(token);
+        await RefreshStartupAsync(token);
         UpdateReloadBinding();
         await Task.Run(() => RememberWorkspace(efmi), token);
         if (location.Nested)
@@ -249,6 +251,11 @@ public partial class MainWindow : Window
     private async void InstallRestore_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrEmpty(EfmiPathBox.Text)) return;
+        if (RemoveCameraButton.IsEnabled)
+        {
+            SetStatus("请先移除镜头锁定，避免 XXMI 在恢复后继续加载旧路径。", false);
+            return;
+        }
         string runtime = store?.Root ?? Path.Combine(EfmiPathBox.Text, "Mods", "EndfieldJiggleEFMI");
         if (MessageBox.Show(this, $"恢复安装前版本：\n{runtime}\n\n请退出游戏和 XXMI。\n" +
                 "安装后有修改的文件不会被强行覆盖。", "恢复安装",

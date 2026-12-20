@@ -1,10 +1,11 @@
 # 独立便携版
 
-**v0.2.7c（2026-11-22）**使用官方 XXMI Launcher 2.5.0、EFMI 1.5.1
+**v0.2.8** 使用官方 XXMI Launcher 2.5.0、EFMI 1.5.1
 与 XXMI 渲染库 1.3.3。完整解压到新的短目录后，双击 `Start.cmd`，或直接运行
 `Resources\Bin\XXMI Launcher.exe`。在游戏选择页选择《明日方舟：终末地》(EFMI)，
 按照启动器提示确认游戏路径。触摸 Mod 已放在 `EFMI\Mods\EndfieldJiggleEFMI`。
-要使用 Alt 镜头隔离，游戏启动后运行 Mod 中 `InputGuard\EndfieldJiggleInputGuard.exe`。
+首次保存 EFMI 设置后退出游戏和 XXMI。用该 Mod 内的配置器在「安装与恢复」启用镜头锁定。
+启动 XXMI 时请核对安全提示。具体步骤和手动方式见[输入模块说明](ALT-INPUT-GUARD.md)。
 详见[当前包内说明](package/README-Standalone-zh-CN.txt)。不需要打开旧的等待窗口。
 
 ## 旧版自制启动器包（历史）

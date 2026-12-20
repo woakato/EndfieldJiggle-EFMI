@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.8 - 2026-12-20
+
+- Isolate Alt drags over the character and empty space. Keep EFMI picking live,
+  deliver UI clicks on release and drain the drag if Alt is released first.
+- Add optional XXMI startup setup and removal to the configurator. Verify the
+  EFMI profile and bundled input module, back up the config, preserve other
+  libraries and leave signature validation and approval to XXMI and the user.
+- Support the shared official loader, startup diagnostics and bounded local
+  input counters. Keep the v0.2.7b rendering files and outfit protocol intact.
+- Ship a newly built, tested guard in all three packages and the embedded installer.
+
 ## v0.2.7 - 2026-11-02
 
 - Promoted revision 2 to stable after the user confirmed the reported issues resolved.

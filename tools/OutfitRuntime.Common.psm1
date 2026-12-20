@@ -67,6 +67,11 @@ function Assert-NativeOutfitBridge {
     $runtime = @(Read-OrderedIniSections $RuntimeText)
     $passes = @(Read-OrderedIniSections $PassesText)
     $outfits = @(Read-OrderedIniSections $OutfitsText)
+    # Only an adapted outfit draw has supplied an index range for these calls.
+    if (($RuntimeText, $PassesText, $OutfitsText -join [Environment]::NewLine) -match
+        '(?im)^\s*(?:pre\s+|post\s+)?run\s*=\s*CommandList(?:\\[^;\r\n]*\\)?(?:Begin|End)OutfitDraw\b') {
+        throw 'A native draw enters the outfit range without an adapter wrapper.'
+    }
     foreach ($id in @(5,7)) {
         $picker = @($runtime | Where-Object name -EQ "CustomShaderPick$id")
         if ($picker.Count -ne 1 -or
@@ -74,7 +79,8 @@ function Assert-NativeOutfitBridge {
             throw "Outfit picker range is missing: $id"
         }
     }
-    for ($id = 1; $id -le 12; $id++) {
+    $programCount = if ($OutfitsText.Contains('global $outfit_slot = 0')) { 13 } else { 12 }
+    for ($id = 1; $id -le $programCount; $id++) {
         $command = @($passes | Where-Object name -EQ "CommandListBindPass$id")
         $hook = @($outfits | Where-Object name -EQ "ShaderOverrideEJOutfitProgram$id")
         $program = @($passes | Where-Object {

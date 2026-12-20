@@ -31,6 +31,9 @@ bool Initialize(Control* control);
 void Refresh();
 
 #ifdef EJ_INPUT_GUARD_TESTING
+class InputLog;
+void WriteTestTrace(InputLog& log);
+void SetTestEfmi(HMODULE module);
 void SetTestSample(Sample sample);
 void SetUiCursorForTest(bool visible);
 void SetPhysicalCursorForTest(POINT point);

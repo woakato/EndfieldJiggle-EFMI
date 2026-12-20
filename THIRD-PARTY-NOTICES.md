@@ -28,13 +28,14 @@ https://github.com/TsudaKageyu/minhook
 The build fetches that exact source. Installation packages preserve its
 upstream `LICENSE.txt` as `Licenses/MINHOOK-LICENSE.txt`; the separate developer
 build retains it alongside the input guard.
-The guard is a separate input module loaded through the existing official
-InjectorLib export. It does not replace the injector or EFMI libraries.
+The guard is a separate input module loaded via XXMI's optional custom
+libraries setting or the existing official InjectorLib export. It does not
+replace the injector or EFMI libraries.
 
 The optional Windows configurator is a self-contained .NET 8 WPF application.
 Its Release archive includes the .NET license and third-party notice files
-corresponding to the SDK used for that build. It contains no game runtime or
-captured game shader payload.
+corresponding to the SDK used for that build. The installer embeds the Mod
+package, not the game executable or raw captured game shaders.
 
 Installation packages collect notices in `Licenses` and provide one `README.txt`.
 The byte-identical GPL texts for this project, JiggleForge and the input guard
@@ -53,7 +54,7 @@ Release disclaimer before use or redistribution.
 
 ## Standalone Release
 
-The 2026-11-22 v0.2.7c standalone bundles the unmodified official XXMI Launcher
+The v0.2.8 standalone retains the unmodified official XXMI Launcher
 Portable v2.5.0 (GPLv3). Corresponding source:
 https://github.com/SpectrumQT/XXMI-Launcher/archive/4f5ef31cc237394568119f9feac2d99f44665466.zip
 The following upstream components are also included:

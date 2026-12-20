@@ -44,6 +44,24 @@ public partial class MainWindow
         await OpenWorkspaceAsync(nestedRuntime);
         if (!InstallRestoreButton.IsEnabled)
             throw new InvalidDataException("Nested runtime UI recovery is unavailable.");
+        string launcher = Path.Combine(output, XxmiDiagnostics.ConfigName);
+        File.WriteAllText(launcher, JsonSerializer.Serialize(new
+        {
+            Importers = new { EFMI = new { Importer = new { importer_folder = "FixtureEFMI/",
+                extra_libraries_enabled = false, extra_libraries = "", extra_libraries_signature = "" } } }
+        }));
+        await RefreshStartupAsync(default);
+        if (!EnableCameraButton.IsEnabled || RemoveCameraButton.IsEnabled ||
+            FindLauncherConfig(efmi, default) != launcher)
+            throw new InvalidDataException("XXMI profile discovery failed.");
+        package.ApplyStartup(package.PreviewStartup(efmi, launcher, true));
+        await RefreshStartupAsync(default);
+        if (!RemoveCameraButton.IsEnabled || EnableCameraButton.IsEnabled || !CameraStatus.Text.StartsWith("已配置"))
+            throw new InvalidDataException("XXMI startup registration not recognized.");
+        package.ApplyStartup(package.PreviewStartup(efmi, launcher, false));
+        await RefreshStartupAsync(default);
+        if (!EnableCameraButton.IsEnabled || RemoveCameraButton.IsEnabled)
+            throw new InvalidDataException("XXMI startup removal failed.");
         string outfit = Path.Combine(efmi, "Mods", "SampleOutfit");
         Directory.CreateDirectory(outfit);
         string source = Path.Combine(outfit, "body.ini");
@@ -159,7 +177,7 @@ public partial class MainWindow
             throw new InvalidDataException("Recovery changed unrelated fixture files.");
         File.WriteAllText(Path.Combine(output, "smoke-report.json"), JsonSerializer.Serialize(new
         {
-            embeddedInstaller = true, installedFiles,
+            embeddedInstaller = true, installedFiles, xxmiStartup = true,
             screenshots, stateRecovery = true, outfitApplyRestore = true, installerRestore = true,
             hotSettingsSaveRestore = true, profiles = true, modLibrary = true, selfConflictsExcluded = true,
             defaultOnAltMouseControls = true, startupCanBeDisabled = true,

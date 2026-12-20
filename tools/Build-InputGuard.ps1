@@ -23,6 +23,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Input guard build failed.' }
 $test = Join-Path $native 'Release\input_guard_tests.exe'
 $testOutput = @(& $test)
 if ($LASTEXITCODE -ne 0) { throw 'Input guard tests failed.' }
+foreach ($mode in @('startup','companion','missing')) {
+    $testOutput += @(& (Join-Path $native 'startup-fixture\Release\Endfield.exe') `
+        (Join-Path $output $mode) (Join-Path $native 'Release') $mode)
+    if ($LASTEXITCODE -ne 0) { throw "Input guard $mode check failed." }
+}
 $testOutput | Write-Output
 $package = Join-Path $output 'InputGuard'
 New-Item -ItemType Directory -Path $package | Out-Null
@@ -40,7 +45,7 @@ $files = @(Get-ChildItem -LiteralPath $package -File | ForEach-Object {
 })
 $reportPath = Join-Path $output 'build-report.json'
 [ordered]@{
-    schema=1;kind='alt-input-guard';packageDirectory=$package;files=$files
+    schema=1;kind='alt-input-guard';version='v0.2.8';packageDirectory=$package;files=$files
     testOutput=$testOutput;minhookCommit='c3fcafdc10146beb5919319d0683e44e3c30d537'
     inputMode='hold-alt';changesCameraMatrices=$false;changesGameTime=$false
     usesOfficialLoader=$true;liveInstallationModified=$false;inGameVerified=$false

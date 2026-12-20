@@ -5,8 +5,9 @@ param(
     [Parameter(Mandatory)][string]$DotnetPath,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$PreviousModZipPath,
-    [Parameter(ParameterSetName='Report')][string]$InputGuardReportPath,
-    [ValidatePattern('^v\d+\.\d+\.\d+[a-z]?$')][string]$Version = 'v0.2.7'
+    [string]$PreviousStandaloneZipPath,
+    [string]$InputGuardReportPath,
+    [ValidatePattern('^v\d+\.\d+\.\d+[a-z]?$')][string]$Version = 'v0.2.8'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -64,10 +65,11 @@ $expectedRuntimeCount = if ($outfitReceiver) { 15 } else { 14 }
 if ($runtimeFiles.Count -ne $expectedRuntimeCount) { throw 'Unexpected reviewed runtime file set.' }
 return $runtimeFiles
 }
+if ($Version -ceq 'v0.2.8' -and !$InputGuardReportPath) { throw 'v0.2.8 requires a tested InputGuard build.' }
 if ($PublishedModZipPath) {
     $baseline = (Resolve-Path -LiteralPath $PublishedModZipPath).Path
     $publishedHash = 'EAC18772A002F8107144EBBF71F2FFC017247B4855264E08F39875F842FA0C63'
-    if ($Version -cnotin @('v0.2.7b','v0.2.7c') -or
+    if ($Version -cnotin @('v0.2.7b','v0.2.7c','v0.2.7e','v0.2.8') -or
         (Get-FileHash -LiteralPath $baseline).Hash -cne $publishedHash) {
         throw 'Package refresh requires the original published v0.2.7b pure Mod.'
     }
@@ -107,7 +109,7 @@ foreach ($pair in @(
     @('docs\package\README-Mod-zh-CN.txt','README.txt')
 )) { Copy-Item -LiteralPath (Join-Path $root $pair[0]) -Destination (Join-Path $mod $pair[1]) }
 $guardCount = 0
-if ($PublishedModZipPath) {
+if ($PublishedModZipPath -and !$InputGuardReportPath) {
     Copy-Item -LiteralPath (Join-Path $runtimeDirectory 'InputGuard') -Destination $mod -Recurse
     Copy-Item -LiteralPath (Join-Path $runtimeDirectory 'Licenses\MINHOOK-LICENSE.txt') -Destination (Join-Path $mod 'Licenses')
     $guardCount = 3
@@ -116,9 +118,10 @@ if ($PublishedModZipPath) {
     $expectedGuard = @('EndfieldJiggleInputGuard.exe','EndfieldJiggleInputGuard.dll',
         'MINHOOK-LICENSE.txt','LICENSE','README-zh-CN.md')
     if ($guard.kind -cne 'alt-input-guard' -or $guard.inputMode -cne 'hold-alt' -or
+        ($Version -ceq 'v0.2.8' -and $guard.version -cne $Version) -or
         $guard.changesCameraMatrices -or $guard.changesGameTime -or
         @($guard.files).Count -ne $expectedGuard.Count -or
-        @($guard.files | Where-Object path -CNotIn $expectedGuard).Count) {
+        @(Compare-Object $expectedGuard @($guard.files.path) -CaseSensitive).Count) {
         throw 'Unexpected input guard build report.'
     }
     $guardTarget = Join-Path $mod 'InputGuard'
@@ -140,17 +143,22 @@ if ($PublishedModZipPath) {
 $modZip = Join-Path $build "EndfieldJiggleEFMI-$Version-win64.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($mod, $modZip, [IO.Compression.CompressionLevel]::Optimal, $false)
 & (Join-Path $PSScriptRoot 'Test-ReleaseRegression.ps1') -ModZipPath $modZip
-foreach ($test in @('Configurator','Installation','Discovery')) {
+foreach ($test in @('Configurator','Installation','Discovery','OutfitAdapter')) {
     $testArguments = @($modZip)
     if ($test -ceq 'Configurator') { $testArguments += (Join-Path $build 'unit-tests') }
-    if ($test -ceq 'Installation' -and $PreviousModZipPath) { $testArguments += $PreviousModZipPath }
-    & $DotnetPath run --project (Join-Path $root "tests\EndfieldJiggle.$test.Tests\EndfieldJiggle.$test.Tests.csproj") `
+    if ($test -ceq 'Installation') {
+        if ($PreviousModZipPath) { $testArguments += $PreviousModZipPath }
+        if ($PreviousStandaloneZipPath) {
+            if (!$PreviousModZipPath) { throw 'Standalone upgrade coverage also requires the previous Mod ZIP.' }
+            $testArguments += $PreviousStandaloneZipPath
+        }
+    }
+    if ($test -ceq 'OutfitAdapter') { $testArguments = @($root, $mod) }
+    $project = "EndfieldJiggle.$test.Tests"
+    & $DotnetPath run --project (Join-Path $root "tests/$project/$project.csproj") `
         --configuration Release -- @testArguments
     if ($LASTEXITCODE -ne 0) { throw "$test release checks failed." }
 }
-& $DotnetPath run --project (Join-Path $root 'tests\EndfieldJiggle.OutfitAdapter.Tests\EndfieldJiggle.OutfitAdapter.Tests.csproj') `
-    --configuration Release -- $root $mod
-if ($LASTEXITCODE -ne 0) { throw 'Outfit adapter checks failed.' }
 $configLog = @(& (Join-Path $PSScriptRoot 'Build-Configurator.ps1') `
     -DotnetPath $DotnetPath -RuntimeZipPath $modZip -Version $Version)
 $configLog | Write-Output
@@ -175,7 +183,7 @@ if (!(Test-Path -LiteralPath (Join-Path $smokePath 'smoke-report.json'))) {
 $smoke = Get-Content -Raw -LiteralPath (Join-Path $smokePath 'smoke-report.json') | ConvertFrom-Json
 if ($process.ExitCode -ne 0 -or !$smoke.embeddedInstaller -or $smoke.installedFiles -ne ($expectedRuntimeCount + $guardCount + 5) -or !$smoke.stateRecovery -or
     !$smoke.outfitApplyRestore -or !$smoke.installerRestore -or !$smoke.hotSettingsSaveRestore -or
-    !$smoke.profiles -or !$smoke.modLibrary -or $smoke.screenshots -ne 10 -or $smoke.liveInstallationModified) {
+    !$smoke.profiles -or !$smoke.modLibrary -or !$smoke.xxmiStartup -or $smoke.screenshots -ne 10 -or $smoke.liveInstallationModified) {
     throw 'Configurator failed an isolated workflow gate.'
 }
 $dropin = Join-Path $build 'drop-in'

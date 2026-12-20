@@ -26,7 +26,7 @@ foreach ($hide in @(0,1)) {
         Copy-Item -LiteralPath (Join-Path $LoaderDirectory $name) -Destination $sandbox -Recurse
     }
     Copy-Item -LiteralPath $RuntimeDirectory -Destination (Join-Path $sandbox 'Mods\EndfieldJiggleEFMI') -Recurse
-    foreach ($name in @('input_guard_tests.exe','input_cursor_probe.dll')) {
+    foreach ($name in @('input_guard_tests.exe','input_cursor_probe.dll','UnityPlayer.dll')) {
         Copy-Item -LiteralPath (Join-Path $native $name) -Destination $sandbox
     }
     $config = @"
